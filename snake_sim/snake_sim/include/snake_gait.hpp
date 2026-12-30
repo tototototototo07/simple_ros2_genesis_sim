@@ -182,7 +182,7 @@ class SnakeGait{
         double s_h;
         double psi;
         double radius;
-        std::string current_gait;
+        std::string current_gait = "Idle";
         std::string next_gait;
         std::vector<double> current_angle;
         std::vector<double> target_angle;
@@ -230,6 +230,10 @@ class SnakeGait{
                 std::fill(next_target_angle.begin(), next_target_angle.end(), 0.0);
             }
             //std::cout << "next_target_angle.size(): " << next_target_angle.size() << std::endl;
+        }
+
+        const std::string & get_current_gait() const {
+            return current_gait;
         }
 
         void update_current_gait(){

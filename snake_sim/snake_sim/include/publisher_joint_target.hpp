@@ -12,6 +12,7 @@
 #include "std_msgs/msg/string.hpp"
 #include "std_msgs/msg/int8_multi_array.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
+#include "snake_sim_interfaces/msg/gait_state.hpp"
 
 #include "snake_gait.hpp"
 
@@ -32,6 +33,9 @@ class JointPublisher : public rclcpp::Node{
     std::vector<double> current_pos;
 
     void publish_target_pos();
+    void publish_gait_state();
+    rclcpp::Publisher<snake_sim_interfaces::msg::GaitState>::SharedPtr gait_state_pub;
+    rclcpp::TimerBase::SharedPtr gait_state_timer;
     void sub_joint_state_callback(const sensor_msgs::msg::JointState & msg);
 
     std::unique_ptr<SnakeGait> snake_gait;

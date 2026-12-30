@@ -72,8 +72,23 @@ JointPublisher::JointPublisher(): Node("snake_joint_publisher"){
     timer_switch_gait = rclcpp::create_timer(this->get_node_base_interface(), this->get_node_timers_interface(), this->get_clock(),
                         std::chrono::milliseconds(timer_period_ms), std::bind(&JointPublisher::timer_switch_gait_callback, this));
     timer_switch_gait->cancel();
+
+    // Keep the GUI in sync even while waiting for the first simulation clock tick.
+    gait_state_pub = create_publisher<snake_sim_interfaces::msg::GaitState>("gait_state", 1);
+    gait_state_timer = create_wall_timer(
+        std::chrono::milliseconds(100), std::bind(&JointPublisher::publish_gait_state, this));
 }
 
+void JointPublisher::publish_gait_state(){
+    snake_sim_interfaces::msg::GaitState state;
+    state.current_gait = snake_gait->get_current_gait();
+    state.target_gait = gait_mode;
+    state.transition_progress = switch_gait_flag ? switch_gait_ratio : 1.0;
+    state.radius = radius;
+    state.s_h = s_h;
+    state.psi = psi;
+    gait_state_pub->publish(state);
+}
 
 void JointPublisher::publish_target_pos(){
     sim_time = this->now();

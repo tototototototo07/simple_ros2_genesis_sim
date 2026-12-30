@@ -1,5 +1,7 @@
 # simple_ros2_genesis_sim
-Simply send target joint angles from ROS 2 to control the robot in Genesis. This repository also includes an example program to control a snake robot.  
+Control a snake robot in Genesis with a ROS 2 GUI. Switch gaits, roll, and
+adjust the curve radius. You can also send target joint angles from ROS 2
+to control your own robot model.
 When looking to try out a robot model using ros, Gazebo seemed a bit complicated for a beginner, so I made this. If you want to try out detailed control of your robot, try Gazebo.
 [https://tototototototo7.hatenablog.com/entry/2025/simple_ros2_genesis_sim](https://tototototototo7.hatenablog.com/entry/2025/simple_ros2_genesis_sim)
 ![sim_img](imgs/sim.png)
@@ -67,12 +69,14 @@ cd ~/simple_ros2_genesis_sim_ws
 source .venv/bin/activate
 source install/setup.bash
 export PYTHONPATH="$(python -c 'import site; print(site.getsitepackages()[0])'):$PYTHONPATH"
-ros2 launch example_sim bringup.launch.py
+ros2 launch snake_sim bringup.launch.py
 ```
 
 Genesis may take several minutes to compile kernels on the first launch.
-A viewer should open with a moving two-wheeled robot. Press Ctrl+C to stop it
-before launching another model.
+Wait for the Genesis viewer and the **Snake Controller** window. The snake
+starts in **Idle**. Click **Pedal**, wait for the transition to finish, then
+click **Forward** to move. Click **STOP** to halt motion. Press Ctrl+C in
+the terminal to exit before launching another model.
 
 To run the regression tests from the workspace root, use the same environment.
 
@@ -83,12 +87,11 @@ colcon test-result --verbose
 
 ## Usage
 ### Included Example Packages
+- snake_sim — Control a snake robot with the [snake_sim GUI](#snake_sim-gui).
 - example_sim  
   Operate a very simple differential two-wheeled robot. Target angles change with time passed.  
 - franka_sim  
   Operate a Franka arm (in Genesis tutorial). Target angles change with time passed.  
-- snake_sim  
-  Operate a snake robot. **You can use GUI to move the robot and switch between pedal, lateral, and helical gait. See below for more details.**  
 
 When using your own model:  
 1. Describe the path to the model in ```launch/bringup.launch.py```.  
@@ -107,20 +110,30 @@ In the terminal from step 3, launch one model at a time.
 
 | Model | Command |
 | --- | --- |
+| Snake robot and controller GUI | `ros2 launch snake_sim bringup.launch.py` |
 | Two-wheeled robot | `ros2 launch example_sim bringup.launch.py` |
 | Franka arm | `ros2 launch franka_sim bringup.launch.py` |
-| Snake robot and controller GUI | `ros2 launch snake_sim bringup.launch.py` |
 
-To record on the CPU, run `ros2 launch example_sim bringup.launch.py recording:=true`.
+To record on the CPU, run `ros2 launch snake_sim bringup.launch.py recording:=true`.
 Press **STOP REC** and wait for the video to finish saving before pressing Ctrl+C.
 If you installed GPU-enabled PyTorch, add `use_gpu:=true` to the launch command.
 
-To place the sample cylinder in the scene, use `put_objects:=true`. Edit
+The snake scene includes the sample cylinder by default. Use `put_objects:=false`
+to remove it. Edit
 [`genesis_sim.py`](simple_genesis_sim/simple_genesis_sim/genesis_sim.py) to change the objects.
 
 ## snake_sim GUI  
 
 ![snake_sim_img](imgs/snake_sim.png)
+
+### Controller status
+
+The top row shows the current gait and the progress of a gait change or
+shape inversion. **Radius** is the target radius for Lateral and Helical.
+**Head (s_h)** is the head position along the target curve and **Twist (ψ)**
+is the twist angle. These values come from the controller on `/gait_state`
+at 10 Hz. They describe the target curve, so they can differ from the
+simulated robot's actual shape.
 
 ### Gait  
 When the button is pressed, the robot transitions to the corresponding gait. Pressing the same button as the current gait reverses the shape.  

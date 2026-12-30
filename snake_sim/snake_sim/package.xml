@@ -10,6 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
+  <depend>snake_sim_interfaces</depend>
   <depend>std_msgs</depend>
   <exec_depend>simple_genesis_sim</exec_depend>
   <exec_depend>ros2launch</exec_depend>

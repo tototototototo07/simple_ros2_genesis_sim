@@ -14,11 +14,12 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(snake_sim_interfaces REQUIRED)
 
 include_directories(${PROJECT_SOURCE_DIR}/include)
 
 add_executable(pub_joint src/publisher_joint_target.cpp)
-ament_target_dependencies(pub_joint rclcpp std_msgs sensor_msgs)
+ament_target_dependencies(pub_joint rclcpp std_msgs sensor_msgs snake_sim_interfaces)
 
 install(TARGETS
   pub_joint

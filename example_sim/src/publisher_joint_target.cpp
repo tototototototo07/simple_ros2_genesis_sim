@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <chrono>
+#include <set>
+#include <stdexcept>
 #include <functional>
 #include <memory>
 #include <string>
@@ -16,10 +19,12 @@ class JointPublisher : public rclcpp::Node
       // パラメータ
       this->declare_parameter<std::vector<std::string>>("jnt_names", {""});
       jnt_names = this->get_parameter("jnt_names").as_string_array();
-      //if(jnt_names[0]==""){
-      //    RCLCPP_WARN(this->get_logger(), "No joints are set to operate in 'parameter.yaml'.");
-      //}
-    
+      if (jnt_names.size() != 2 ||
+          std::set<std::string>(jnt_names.begin(), jnt_names.end()).size() != 2 ||
+          std::find(jnt_names.begin(), jnt_names.end(), "") != jnt_names.end()) {
+        throw std::invalid_argument("jnt_names must specify 2 unique, non-empty joint names");
+      }
+
       publisher = this->create_publisher<sensor_msgs::msg::JointState>("/target_pos", 1);
 
       msg = sensor_msgs::msg::JointState();
@@ -54,7 +59,13 @@ class JointPublisher : public rclcpp::Node
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<JointPublisher>());
+  try {
+    rclcpp::spin(std::make_shared<JointPublisher>());
+  } catch (const std::invalid_argument & error) {
+    RCLCPP_ERROR(rclcpp::get_logger("pub_joint"), "%s", error.what());
+    rclcpp::shutdown();
+    return 1;
+  }
   rclcpp::shutdown();
   return 0;
 }

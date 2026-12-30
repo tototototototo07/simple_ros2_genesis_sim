@@ -4,54 +4,82 @@ When looking to try out a robot model using ros, Gazebo seemed a bit complicated
 [https://tototototototo7.hatenablog.com/entry/2025/simple_ros2_genesis_sim](https://tototototototo7.hatenablog.com/entry/2025/simple_ros2_genesis_sim)
 ![sim_img](imgs/sim.png)
 
-## Test Environment
-- OS: Ubuntu 22.04  
-- ROS 2: Humble  
-- genesis-world: 0.2.1  
-- torch: 2.6.0+cpu  
+## Install and build
 
-## Install and Build  
-For Info on Genesis: [https://github.com/Genesis-Embodied-AI/Genesis](https://github.com/Genesis-Embodied-AI/Genesis)  
+Install ROS 2 Desktop on Ubuntu x86-64 and open a fresh Bash terminal in a
+graphical session. Run the setup command for your ROS distribution, then
+follow the same steps below.
 
-### Option 1: Virtual Environment  
+| Ubuntu | ROS 2 | System Python | Run once before building |
+| --- | --- | --- | --- |
+| 22.04 | Humble | 3.10 | `source /opt/ros/humble/setup.bash` |
+| 24.04 | Jazzy | 3.12 | `source /opt/ros/jazzy/setup.bash` |
+
+Humble was the original development environment. The steps below were tested
+on Jazzy. When switching ROS distributions, create a fresh workspace so the
+virtual environment and build files match the system Python.
+
+### 1. Create the workspace and virtual environment
+
+Install the Ubuntu prerequisites, then clone the repository into `src`.
+If you already have a clone, skip the clone step and substitute your workspace
+path for `~/simple_ros2_genesis_sim_ws` throughout.
+
 ```bash
-mkdir -p ~/simple_ros2_genesis_sim_ws/src && cd ~/simple_ros2_genesis_sim_ws 
-python3 -m venv --prompt genesis_env .venv
+sudo apt update
+sudo apt install git build-essential python3-colcon-common-extensions python3-venv \
+    python3-pip python3-setuptools python3-matplotlib python3-tk
+
+mkdir -p ~/simple_ros2_genesis_sim_ws/src
+cd ~/simple_ros2_genesis_sim_ws
+git clone https://github.com/tototototototo07/simple_ros2_genesis_sim.git src/simple_ros2_genesis_sim
+
+/usr/bin/python3 -m venv --system-site-packages .venv
+touch .venv/COLCON_IGNORE
 source .venv/bin/activate
-export PYTHONPATH=$(python -c 'import site; print(site.getsitepackages()[0])'):$PYTHONPATH
-pip3 install ~~~~~ # Install torch according to https://pytorch.org/
-pip3 install genesis-world catkin_pkg
-pip3 uninstall -y matplotlib
-cd src
-git clone https://github.com/tototototototo07/simple_ros2_genesis_sim.git
-cd ..
-# source /opt/ros/humble/setup.bash
-colcon build
-source install/setup.bash
 ```
-Setup for Later Use:  
+
+`--system-site-packages` lets the environment read Ubuntu packages used by ROS 2.
+Use the activated environment's `python -m pip` for Genesis and PyTorch.
+`COLCON_IGNORE` keeps colcon from searching the virtual environment for ROS packages.
+
+### 2. Install Genesis and build
+
+The first command installs CPU PyTorch. For GPU support, replace it with the
+[PyTorch 2.6.0 command for your CUDA version](https://pytorch.org/get-started/previous-versions/#v260).
+Keep the libigl and Numba versions below for compatibility with Genesis 0.2.1
+and Ubuntu's Python packages.
+
+```bash
+python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install genesis-world==0.2.1 libigl==2.5.1 numba==0.61.0
+colcon build --base-paths src
+```
+
+### 3. Start the simulator
+
+Run this block after building and in each new Bash terminal. The ROS launch
+scripts use the system Python, so `PYTHONPATH` also needs the virtual environment's
+package directory. The command finds it for either Python version.
+
 ```bash
 cd ~/simple_ros2_genesis_sim_ws
 source .venv/bin/activate
-export PYTHONPATH=$(python -c 'import site; print(site.getsitepackages()[0])'):$PYTHONPATH
 source install/setup.bash
+export PYTHONPATH="$(python -c 'import site; print(site.getsitepackages()[0])'):$PYTHONPATH"
+ros2 launch example_sim bringup.launch.py
 ```
 
-### Option 2: Global Environment (Not Recommended)    
+Genesis may take several minutes to compile kernels on the first launch.
+A viewer should open with a moving two-wheeled robot. Press Ctrl+C to stop it
+before launching another model.
+
+To run the regression tests from the workspace root, use the same environment.
+
 ```bash
-pip3 install ~~~~~ # Install torch according to https://pytorch.org/
-pip3 install genesis-world
+colcon test --base-paths src
+colcon test-result --verbose
 ```
-
-```bash
-mkdir -p ~/simple_ros2_genesis_sim_ws/src
-cd ~/simple_ros2_genesis_sim_ws/src
-git clone https://github.com/tototototototo07/simple_ros2_genesis_sim.git
-cd ..
-colcon build
-source install/setup.bash
-```
-
 
 ## Usage
 ### Included Example Packages
@@ -73,17 +101,22 @@ order may vary. Invalid commands leave the last accepted target unchanged.
 The `/joint_state` stamp matches the same simulation step on `/clock`.
 The orientation on `/link_pose` uses the ROS quaternion convention.
 
-### Command  
-If executing ```example_sim```,  
-```bash
-ros2 launch example_sim bringup.launch.py
-```
-If you want to use recording or gpu,  
-```bash
-ros2 launch example_sim bringup.launch.py recording:=true use_gpu:=true
-```
-To stop recording, press the “STOP REC” button on the GUI. When finished saving the video, press ```ctrl+c``` to exit the program.  
-If you want to place objects in the simulation environment, edit ```/simple_genesis_sim/simple_genesis_sim/genesis_sim.py``` and set ```put_objects:=true```.
+### Launch options
+
+In the terminal from step 3, launch one model at a time.
+
+| Model | Command |
+| --- | --- |
+| Two-wheeled robot | `ros2 launch example_sim bringup.launch.py` |
+| Franka arm | `ros2 launch franka_sim bringup.launch.py` |
+| Snake robot and controller GUI | `ros2 launch snake_sim bringup.launch.py` |
+
+To record on the CPU, run `ros2 launch example_sim bringup.launch.py recording:=true`.
+Press **STOP REC** and wait for the video to finish saving before pressing Ctrl+C.
+If you installed GPU-enabled PyTorch, add `use_gpu:=true` to the launch command.
+
+To place the sample cylinder in the scene, use `put_objects:=true`. Edit
+[`genesis_sim.py`](simple_genesis_sim/simple_genesis_sim/genesis_sim.py) to change the objects.
 
 ## snake_sim GUI  
 
@@ -101,15 +134,15 @@ Change the radius of lateral and helical gait. The supplied 90 mm links use `min
   Switching gait clears the previous motion. Commands sent during the transition, including STOP, take effect when the transition ends.
 
 
-## Troubleshooting  
-#### Error when using simple shapes (e.g. example_sim)  
-```bash
-~~~
-[genesis_sim-2]   File "~/simple_ros2_genesis_sim_ws/.venv/lib/python3.10/site-packages/genesis/engine/entities/rigid_entity/rigid_geom.py", line 224, in _compute_sd
-[genesis_sim-2]     sd, _, _ = igl.signed_distance(query_points, self._sdf_verts, self._sdf_faces)
-[genesis_sim-2] ValueError: too many values to unpack (expected 3)
-```
-Downgrade the version of ```libigl``` from 2.6 to 2.5
-```bash
-pip3 install libigl==2.5.1
-```
+## Troubleshooting
+
+- **`ensurepip is not available`** — Install `python3-venv` with apt and rerun
+  the virtual environment creation command in step 1.
+- **`ModuleNotFoundError: No module named 'genesis'`** — Repeat step 3 in the same
+  terminal. Check that `/usr/bin/python3 -c "import rclpy, genesis"` succeeds.
+- **`module 'coverage.types' has no attribute 'Tracer'`** — This can prevent
+  Genesis from loading its renderer. Activate the virtual environment and run
+  `python -m pip install numba==0.61.0`.
+- **`ValueError: too many values to unpack (expected 3)` in `igl.signed_distance`** —
+  Genesis 0.2.1 expects libigl 2.5.1. With the virtual environment active, run
+  `python -m pip install libigl==2.5.1`.

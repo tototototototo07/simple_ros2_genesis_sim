@@ -7,12 +7,15 @@
   <maintainer email="t07totototototo@gmail.com">tototototototo07</maintainer>
   <license>Apache-2.0</license>
 
+  <exec_depend>python3-tk</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
 
+  <exec_depend>python3-numpy</exec_depend>
+  <test_depend>python3-pytest</test_depend>
   <exec_depend>ros2launch</exec_depend>
 
   <export>

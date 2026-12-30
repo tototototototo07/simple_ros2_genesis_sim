@@ -67,6 +67,12 @@ When using your own model:
 2. Describe the joint names in ```config/parameter.yaml```.  
 3. Describe the details about ```/target_pos``` in ```src/publisher_joint_target.cpp```.  
 
+The simulator accepts `sensor_msgs/JointState` on `/target_pos`. Supply each configured
+joint name exactly once, with a finite position in the corresponding slot. The
+order may vary. Invalid commands leave the last accepted target unchanged.
+The `/joint_state` stamp matches the same simulation step on `/clock`.
+The orientation on `/link_pose` uses the ROS quaternion convention.
+
 ### Command  
 If executing ```example_sim```,  
 ```bash

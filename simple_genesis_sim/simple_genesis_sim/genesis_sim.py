@@ -3,20 +3,16 @@ import rclpy.clock
 from rclpy.node import Node
 from rclpy.time import Time
 
-from std_msgs.msg import String, Float64, Empty
+from std_msgs.msg import Empty
 from sensor_msgs.msg import JointState
 from geometry_msgs.msg import Pose, Point, Quaternion
 from rosgraph_msgs.msg import Clock
 
 import numpy as np
 import math
-import time
 from datetime import datetime
 import threading
 import os
-os.environ["PYOPENGL_PLATFORM"] = "glx"
-
-import genesis as gs
 
 
 class GenesisSim(Node):
@@ -29,8 +25,10 @@ class GenesisSim(Node):
 
         self.declare_parameter('jnt_names', [''])
         self.jnt_names: list[str] = self.get_parameter('jnt_names').get_parameter_value().string_array_value
-        if self.jnt_names[0]=='':
-            self.get_logger().warn("No joints are set to operate in 'parameter.yaml'.")
+        if not self.jnt_names or not all(self.jnt_names) or len(set(self.jnt_names)) != len(self.jnt_names):
+            raise ValueError("jnt_names must contain unique, non-empty joint names")
+        if not self.model_path.endswith(('.xml', '.urdf')):
+            raise ValueError("model_path must specify a .xml or .urdf file")
 
         self.declare_parameter('dofs_kp', [float('nan')]) 
         self.declare_parameter('dofs_kv', [float('nan')])
@@ -102,6 +100,9 @@ class GenesisSim(Node):
 
 
     def genesis_build(self):
+        os.environ["PYOPENGL_PLATFORM"] = "glx"
+        import genesis as gs
+
         if self.use_gpu:
             gs.init(backend=gs.gpu)
         else:
@@ -272,15 +273,15 @@ class GenesisSim(Node):
     def pub_clock(self, sim_time: float):
         if rclpy.ok():
             # Clockメッセージを作成
-            self.clock_msg.clock = Time(seconds=int(sim_time), nanoseconds=int((sim_time % 1) * 1e9)).to_msg()
+            self.clock_msg.clock = Time(nanoseconds=round(sim_time * 1e9)).to_msg()
             # /clockに送信
             self.publisher_clock.publish(self.clock_msg)
             #self.get_logger().info(f'Publishing simulation time: {int(sim_time)}.{int((sim_time % 1) * 1e9)}')
 
 
-    def pub_joint_state(self, names: list[String], positions: list[float], velocities: list[float], efforts: list[float]):
+    def pub_joint_state(self, names: list[str], positions: list[float], velocities: list[float], efforts: list[float]):
         if rclpy.ok():
-            self.joint_state_msg.header.stamp = self.get_clock().now().to_msg()
+            self.joint_state_msg.header.stamp = self.clock_msg.clock
             self.joint_state_msg.name     = names
             self.joint_state_msg.position = positions
             self.joint_state_msg.velocity = velocities
@@ -292,14 +293,22 @@ class GenesisSim(Node):
     def pub_link_pose(self, position: list[float], quaternion: list[float]):
         if rclpy.ok():
             self.link_pose_msg.position = Point(x=position[0], y=position[1], z=position[2])
-            self.link_pose_msg.orientation = Quaternion(x=quaternion[0], y=quaternion[1], z=quaternion[2], w=quaternion[3])
+            # Genesis uses (w, x, y, z), ROS uses (x, y, z, w).
+            w, x, y, z = quaternion
+            self.link_pose_msg.orientation = Quaternion(x=x, y=y, z=z, w=w)
 
             self.publisher_link_pose.publish(self.link_pose_msg)
     
 
     def joint_callback(self, msg):
+        if (len(msg.position) != len(self.jnt_names) or len(msg.name) != len(self.jnt_names)
+                or set(msg.name) != set(self.jnt_names) or not all(map(math.isfinite, msg.position))):
+            self.get_logger().warn("Ignoring invalid /target_pos: expected one finite position per configured joint",
+                                   throttle_duration_sec=2.0)
+            return
+        positions = dict(zip(msg.name, msg.position))
         with self.lock:
-            self.target_joint_positions = msg.position
+            self.target_joint_positions = [positions[name] for name in self.jnt_names]
 
     def stop(self):
         self.running = False
@@ -315,13 +324,13 @@ def main(args=None):
 
     try:
         executor.spin()
-    except KeyboardInterrupt:
-        node.get_logger().info('Keyboard interrupt, shutting down.\n')
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
     finally:
         node.stop()
-        if rclpy.ok():  # 既に shutdown されていないか確認
-            node.destroy_node()
-            rclpy.shutdown()
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

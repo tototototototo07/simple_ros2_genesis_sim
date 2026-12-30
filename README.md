@@ -97,7 +97,8 @@ When the button is pressed, the robot transitions to the corresponding gait. Pre
 - Roll L/R  
   Make the motion rotate while maintaining the shape. When pedal and lateral gait, it is used for lateral movement, and when helical gait, it is used for movement along the axis.
 ### Change radius  
-Change the radius of lateral and helical gait. The change rate varies depending on whether the current radius is large or small. 
+Change the radius of lateral and helical gait. The supplied 90 mm links use `min_radius: 0.13` m to allow for tracking overshoot. The controller also enforces a minimum of twice the link length divided by the 1.57 rad joint limit.
+  Switching gait clears the previous motion. Commands sent during the transition, including STOP, take effect when the transition ends.
 
 
 ## Troubleshooting  

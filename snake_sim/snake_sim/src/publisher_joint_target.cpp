@@ -1,6 +1,7 @@
 #include "publisher_joint_target.hpp"
-#include <mutex>
-#include <atomic>
+#include <algorithm>
+#include <set>
+#include <stdexcept>
 
 JointPublisher::JointPublisher(): Node("snake_joint_publisher"){
     // パラメータ
@@ -14,6 +15,7 @@ JointPublisher::JointPublisher(): Node("snake_joint_publisher"){
     this->declare_parameter<double>("s_h", 0.0);
     this->declare_parameter<double>("psi", 0.0);
     this->declare_parameter<double>("radius", 2.0);
+    min_radius = this->declare_parameter<double>("min_radius", 0.13);
     this->declare_parameter<double>("d_s_h", 0.5);
     this->declare_parameter<double>("d_psi", 3.14);
     this->declare_parameter<double>("radius_threshold", 0.8);
@@ -32,6 +34,23 @@ JointPublisher::JointPublisher(): Node("snake_joint_publisher"){
     d_ratio           = this->get_parameter("d_ratio").as_double(); 
 
     
+    if (jnt_names.empty() || std::find(jnt_names.begin(), jnt_names.end(), "") != jnt_names.end() ||
+        std::set<std::string>(jnt_names.begin(), jnt_names.end()).size() != jnt_names.size()) {
+        throw std::invalid_argument("jnt_names must contain unique, non-empty joint names");
+    }
+    for (double value : {link_lengh, s_h, psi, radius, min_radius, d_s_h, d_psi, radius_threshold,
+                         d_radius_large, d_radius_small, d_ratio}) {
+        if (!std::isfinite(value)) {
+            throw std::invalid_argument("Gait parameters must be finite");
+        }
+    }
+    if (link_lengh <= 0 || timer_period_ms <= 0 || d_ratio <= 0) {
+        throw std::invalid_argument("link_lengh, timer_period_ms and d_ratio must be positive");
+    }
+    // Lateral uses 2L/r, and helical curvature is at most 1/r.
+    // Enforce the URDF angle limit even if the configured minimum is too small.
+    min_radius = std::max(min_radius, 2.0 * link_lengh / 1.57);
+    radius = std::max(radius, min_radius);
     snake_gait = std::make_unique<SnakeGait>(jnt_names.size(), link_lengh);
 
     target_pos.resize(jnt_names.size(), 0.0);
@@ -41,26 +60,17 @@ JointPublisher::JointPublisher(): Node("snake_joint_publisher"){
     msg = sensor_msgs::msg::JointState();
     publisher = this->create_publisher<sensor_msgs::msg::JointState>("/target_pos", 1);
 
-    // コールバックグループの作成
-    callback_group_sub_1 = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-    callback_group_sub_2 = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-    callback_group_timer = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-
-    rclcpp::SubscriptionOptions sub_options_1;
-    sub_options_1.callback_group = callback_group_sub_1;
-    rclcpp::SubscriptionOptions sub_options_2;
-    sub_options_2.callback_group = callback_group_sub_2;
-
-    sub_joint_state = this->create_subscription<sensor_msgs::msg::JointState>("/joint_state", 10, std::bind(&JointPublisher::sub_joint_state_callback, this, std::placeholders::_1), sub_options_1);
-    sub_gait_cmd = this->create_subscription<std_msgs::msg::String>("gait_cmd", 10, std::bind(&JointPublisher::gait_cmd_callback, this, std::placeholders::_1), sub_options_2);
-    sub_motion_cmd = this->create_subscription<std_msgs::msg::Int8MultiArray>("motion_cmd", 10, std::bind(&JointPublisher::motion_cmd_callback, this, std::placeholders::_1), sub_options_2);
+    // Serialize all state changes in the default mutually exclusive group.
+    sub_joint_state = this->create_subscription<sensor_msgs::msg::JointState>("/joint_state", 10, std::bind(&JointPublisher::sub_joint_state_callback, this, std::placeholders::_1));
+    sub_gait_cmd = this->create_subscription<std_msgs::msg::String>("gait_cmd", 10, std::bind(&JointPublisher::gait_cmd_callback, this, std::placeholders::_1));
+    sub_motion_cmd = this->create_subscription<std_msgs::msg::Int8MultiArray>("motion_cmd", 10, std::bind(&JointPublisher::motion_cmd_callback, this, std::placeholders::_1));
 
     timer_motion_pub = rclcpp::create_timer(this->get_node_base_interface(), this->get_node_timers_interface(), this->get_clock(),
-                        std::chrono::milliseconds(timer_period_ms), std::bind(&JointPublisher::timer_motion_callback, this), callback_group_timer);
+                        std::chrono::milliseconds(timer_period_ms), std::bind(&JointPublisher::timer_motion_callback, this));
     timer_motion_pub->cancel();
 
     timer_switch_gait = rclcpp::create_timer(this->get_node_base_interface(), this->get_node_timers_interface(), this->get_clock(),
-                        std::chrono::milliseconds(timer_period_ms), std::bind(&JointPublisher::timer_switch_gait_callback, this), callback_group_timer);
+                        std::chrono::milliseconds(timer_period_ms), std::bind(&JointPublisher::timer_switch_gait_callback, this));
     timer_switch_gait->cancel();
 }
 
@@ -74,15 +84,37 @@ void JointPublisher::publish_target_pos(){
 }
 
 void JointPublisher::sub_joint_state_callback(const sensor_msgs::msg::JointState & msg){
-    std::lock_guard<std::mutex> lock(mtx_current_pos);
-    current_pos = msg.position;
+    if (msg.name.size() != jnt_names.size() || msg.position.size() != jnt_names.size() ||
+        !std::all_of(msg.position.begin(), msg.position.end(), [](double x){ return std::isfinite(x); })) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Invalid /joint_state positions");
+        return;
+    }
+    if (msg.name == jnt_names) {
+        current_pos = msg.position;
+        return;
+    }
+    std::vector<double> ordered;
+    ordered.reserve(jnt_names.size());
+    for (const auto & name : jnt_names) {
+        auto it = std::find(msg.name.begin(), msg.name.end(), name);
+        if (it == msg.name.end()) {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Missing joint: %s", name.c_str());
+            return;
+        }
+        ordered.push_back(msg.position[it - msg.name.begin()]);
+    }
+    current_pos = std::move(ordered);
 }
 
 void JointPublisher::gait_cmd_callback(const std_msgs::msg::String & msg){
+    if (msg.data != pedal_gait_mode && msg.data != lateral_gait_mode && msg.data != helical_gait_mode) {
+        RCLCPP_WARN(get_logger(), "Unknown gait: %s", msg.data.c_str());
+        return;
+    }
     if(!switch_gait_flag){
+        motion_cmd = {0, 0, 0};
         switch_gait_flag = true;
         switch_gait_ratio = 0.0;
-        std::lock_guard<std::mutex> lock_current(mtx_current_pos);
         if(gait_mode != msg.data){
             gait_mode = msg.data;
             snake_gait->ready_next_gait(gait_mode, current_pos, s_h, psi, radius);
@@ -96,15 +128,17 @@ void JointPublisher::gait_cmd_callback(const std_msgs::msg::String & msg){
 }
 
 void JointPublisher::motion_cmd_callback(const std_msgs::msg::Int8MultiArray & msg){
-    if(!switch_gait_flag){
-        std::lock_guard<std::mutex> lock(mtx_motion_cmd);
-        motion_cmd = msg.data;
+    if (msg.data.size() != 3 ||
+        !std::all_of(msg.data.begin(), msg.data.end(), [](int8_t x){ return x >= -1 && x <= 1; })) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Invalid motion_cmd");
+        return;
     }
+    // Keep the latest command, including STOP, while the motion timer is paused.
+    motion_cmd = msg.data;
 }
 
 void JointPublisher::timer_motion_callback(){
     if(!switch_gait_flag){
-        std::lock_guard<std::mutex> lock(mtx_motion_cmd);
         s_h += (gait_mode != pedal_gait_mode) ? motion_cmd[0]*d_s_h * timer_period_ms*1e-3 : motion_cmd[0]*d_s_h*(-1) * timer_period_ms*1e-3;
         psi += motion_cmd[1]*d_psi * timer_period_ms*1e-3;
         if(radius > radius_threshold){
@@ -112,11 +146,9 @@ void JointPublisher::timer_motion_callback(){
         } else {
             radius += motion_cmd[2]*d_radius_small * timer_period_ms*1e-3;
         }
-        if(radius < 0){
-            radius = d_radius_small * timer_period_ms*1e-3;
-        }
+        radius = std::max(radius, min_radius);
 
-        RCLCPP_INFO(this->get_logger(), "s_h: %3.4f, psi: %3.4f, radius: %3.4f", s_h, psi, radius);
+        RCLCPP_DEBUG(this->get_logger(), "s_h: %3.4f, psi: %3.4f, radius: %3.4f", s_h, psi, radius);
 
         if(gait_mode == pedal_gait_mode){
             target_pos = snake_gait->pedal_gait.calc_joint(s_h, psi);
@@ -131,7 +163,7 @@ void JointPublisher::timer_motion_callback(){
 
 void JointPublisher::timer_switch_gait_callback(){
     switch_gait_ratio += d_ratio * timer_period_ms*1e-3;
-    RCLCPP_INFO(this->get_logger(), "switch_gait_ratio: %f", switch_gait_ratio);
+    RCLCPP_DEBUG(this->get_logger(), "switch_gait_ratio: %f", switch_gait_ratio);
 
     target_pos = snake_gait->switch_or_invert_gait(switch_gait_ratio);
     publish_target_pos();
@@ -146,11 +178,13 @@ void JointPublisher::timer_switch_gait_callback(){
 int main(int argc, char * argv[]){
     rclcpp::init(argc, argv);
 
-    auto node = std::make_shared<JointPublisher>();
-    rclcpp::executors::MultiThreadedExecutor executor;
-    executor.add_node(node);
-    executor.spin();
-
+    try {
+        rclcpp::spin(std::make_shared<JointPublisher>());
+    } catch (const std::invalid_argument & error) {
+        RCLCPP_ERROR(rclcpp::get_logger("pub_joint"), "%s", error.what());
+        rclcpp::shutdown();
+        return 1;
+    }
     rclcpp::shutdown();
     return 0;
 }

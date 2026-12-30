@@ -6,19 +6,14 @@
 #include <memory>
 #include <string>
 #include <cmath>
-#include <memory>
-#include <atomic>
-#include <mutex>
+#include <vector>
 
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/string.hpp"
-#include "std_msgs/msg/int8.hpp"
 #include "std_msgs/msg/int8_multi_array.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
-#include "geometry_msgs/msg/twist.hpp"
 
 #include "snake_gait.hpp"
-
 
 class JointPublisher : public rclcpp::Node{
   public:
@@ -27,12 +22,10 @@ class JointPublisher : public rclcpp::Node{
   private:
     void timer_motion_callback();
 
-    
     rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr publisher;
     sensor_msgs::msg::JointState msg;
     rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joint_state;
     rclcpp::Time sim_time;
-    double sec;
 
     std::vector<std::string> jnt_names;
     std::vector<double> target_pos;
@@ -41,15 +34,8 @@ class JointPublisher : public rclcpp::Node{
     void publish_target_pos();
     void sub_joint_state_callback(const sensor_msgs::msg::JointState & msg);
 
-
-
-
     std::unique_ptr<SnakeGait> snake_gait;
 
-    rclcpp::CallbackGroup::SharedPtr callback_group_sub_1;
-    rclcpp::CallbackGroup::SharedPtr callback_group_sub_2;
-    rclcpp::CallbackGroup::SharedPtr callback_group_timer;
-    
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_gait_cmd;
     rclcpp::Subscription<std_msgs::msg::Int8MultiArray>::SharedPtr sub_motion_cmd;
     rclcpp::TimerBase::SharedPtr timer_motion_pub;
@@ -59,20 +45,16 @@ class JointPublisher : public rclcpp::Node{
     std::string pedal_gait_mode   = "Pedal";
     std::string lateral_gait_mode = "Lateral";
     std::string helical_gait_mode = "Helical";
-    std::atomic<bool> switch_gait_flag;
+    bool switch_gait_flag;
     double switch_gait_ratio = 0.0;
     std::vector<int8_t> motion_cmd = {0,0,0};
-
-    std::mutex mtx_motion_cmd;
-    std::mutex mtx_current_pos;
-
-
 
     // 値はparameter.yamlに記述
     double link_lengh;       // [m]     使用するヘビ型ロボットのリンク長
     int timer_period_ms;     // [msec]
     double s_h;              // [m]     目標曲線上の先頭部の位置
     double psi;              // [rad]　 捻転角
+    double min_radius;
     double radius;           // [m]     円弧・螺旋の半径
 
     double d_s_h;            // [m/s]   s_hの増減速度
@@ -82,13 +64,10 @@ class JointPublisher : public rclcpp::Node{
     double d_radius_small;   // [m/s]   
     double d_ratio;          // [1/s]   歩様変更の移行速度
 
-
-
     void gait_cmd_callback(const std_msgs::msg::String & msg);
     void motion_cmd_callback(const std_msgs::msg::Int8MultiArray & msg);
     void timer_switch_gait_callback();
 
-    
 };
 
 #endif
